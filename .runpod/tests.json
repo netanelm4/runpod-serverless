@@ -1,7 +1,7 @@
 {
   "tests": [],
   "config": {
-    "gpuId": "AMPERE_16",
+    "gpuTypeId": "NVIDIA RTX A5000",
     "gpuCount": 1,
     "env": [
       {
