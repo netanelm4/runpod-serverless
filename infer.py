@@ -6,6 +6,23 @@ import runpod
 import ivrit
 import logging
 
+# ── Runtime fixes for pyannote diarization ───────────────────────────────────
+# 1. ivrit 0.2.6 / 0.2.7: ivrit/diarization.py uses `np` in
+#    PyannoteDiarizationEngine._match_speaker_to_interval but imports numpy only
+#    under TYPE_CHECKING, so diarize=True with diarization_args.engine='pyannote'
+#    fails with "NameError: name 'np' is not defined" after the whole
+#    transcription ran. Remove once an ivrit release imports numpy at module level.
+import numpy
+import ivrit.diarization
+ivrit.diarization.np = numpy
+
+# 2. torch >= 2.6 loads checkpoints with weights_only=True; the pyannote
+#    pipeline needs these classes allowed (the Dockerfile does the same when it
+#    pre-downloads the model, but that runs in a separate process).
+import torch
+from pyannote.audio.core.task import Problem, Resolution, Specifications
+torch.serialization.add_safe_globals([Problem, Resolution, Specifications, torch.torch_version.TorchVersion])
+
 _SENTINEL = object()
 MAX_BATCH_SIZE = 20
 
@@ -109,7 +126,6 @@ def transcribe_core(engine, model_name, transcribe_args):
     finally:
         thread.join()
 
-import torch
 if not torch.cuda.is_available():
     print("GPU health check failed: CUDA not available", flush=True)
     sys.exit(1)
