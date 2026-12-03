@@ -29,9 +29,12 @@ MAX_BATCH_SIZE = 20
 def _json_safe(value):
     """Convert numpy scalars/arrays to plain Python values.
 
-    The pyannote diarization path puts numpy types (e.g. int64) into the
-    segments, and RunPod rejects a stream chunk that json can't serialize
-    ("Object of type int64 is not JSON serializable").
+    RunPod rejects a stream chunk that json can't serialize. With pyannote
+    diarization, the progress events carry a numpy int64: pyannote's inference
+    hook reports `completed` from an np.arange loop, which ivrit passes on as
+    extra.step_completed ("Object of type int64 is not JSON serializable").
+    Segments cross the same check, and other engines can put numpy scalars
+    (e.g. float32 word probabilities) in them, so both payloads go through here.
     """
     if isinstance(value, dict):
         return {k: _json_safe(v) for k, v in value.items()}
