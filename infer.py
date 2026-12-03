@@ -26,6 +26,23 @@ torch.serialization.add_safe_globals([Problem, Resolution, Specifications, torch
 _SENTINEL = object()
 MAX_BATCH_SIZE = 20
 
+def _json_safe(value):
+    """Convert numpy scalars/arrays to plain Python values.
+
+    The pyannote diarization path puts numpy types (e.g. int64) into the
+    segments, and RunPod rejects a stream chunk that json can't serialize
+    ("Object of type int64 is not JSON serializable").
+    """
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, numpy.generic):
+        return value.item()
+    if isinstance(value, numpy.ndarray):
+        return value.tolist()
+    return value
+
 # Global variables to track the currently loaded model
 current_model = None
 
@@ -78,7 +95,7 @@ def transcribe_core(engine, model_name, transcribe_args):
     q = queue.Queue()
 
     def on_progress(event):
-        q.put({"type": "progress", "data": event})
+        q.put({"type": "progress", "data": _json_safe(event)})
 
     transcribe_args['on_progress'] = on_progress
     diarize = transcribe_args.get('diarize', False)
@@ -92,7 +109,7 @@ def transcribe_core(engine, model_name, transcribe_args):
                 transcribe_args['stream'] = True
                 segs = current_model.transcribe(**transcribe_args)
             for s in segs:
-                q.put({"type": "segments", "data": [dataclasses.asdict(s)]})
+                q.put({"type": "segments", "data": [_json_safe(dataclasses.asdict(s))]})
         except Exception as e:
             q.put(e)
         finally:
