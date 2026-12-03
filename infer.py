@@ -1,27 +1,28 @@
+import base64
 import dataclasses
-import queue
-import sys
-import threading
-import runpod
-import ivrit
 import logging
+import os
+import queue
+import shutil
+import sys
+import tempfile
+import threading
+import urllib.request
 
-# ── Runtime fixes for pyannote diarization ───────────────────────────────────
-# 1. ivrit 0.2.6 / 0.2.7: ivrit/diarization.py uses `np` in
-#    PyannoteDiarizationEngine._match_speaker_to_interval but imports numpy only
-#    under TYPE_CHECKING, so diarize=True with diarization_args.engine='pyannote'
-#    fails with "NameError: name 'np' is not defined" after the whole
-#    transcription ran. Remove once an ivrit release imports numpy at module level.
 import numpy
-import ivrit.diarization
-ivrit.diarization.np = numpy
-
-# 2. torch >= 2.6 loads checkpoints with weights_only=True; the pyannote
-#    pipeline needs these classes allowed (the Dockerfile does the same when it
-#    pre-downloads the model, but that runs in a separate process).
+import runpod
 import torch
-from pyannote.audio.core.task import Problem, Resolution, Specifications
-torch.serialization.add_safe_globals([Problem, Resolution, Specifications, torch.torch_version.TorchVersion])
+import ivrit
+import ivrit.utils
+
+import community_diarization
+
+# Diarization engines served by community_diarization (pyannote
+# speaker-diarization-community-1). ivrit's own 'pyannote' engine is written for
+# pyannote.audio 3.x and cannot run with the 4.x this image installs, so
+# 'pyannote' is served by community-1 as well. 'ivrit' still runs in ivrit.
+COMMUNITY_ENGINES = {'pyannote', 'pyannote-community-1'}
+AUDIO_DOWNLOAD_TIMEOUT_SECS = 300
 
 _SENTINEL = object()
 MAX_BATCH_SIZE = 20
@@ -103,9 +104,13 @@ def transcribe_core(engine, model_name, transcribe_args):
     transcribe_args['on_progress'] = on_progress
     diarize = transcribe_args.get('diarize', False)
 
+    diarization_engine = (transcribe_args.get('diarization_args') or {}).get('engine')
+
     def producer():
         try:
-            if diarize:
+            if diarize and diarization_engine in COMMUNITY_ENGINES:
+                segs = transcribe_then_diarize(transcribe_args)
+            elif diarize:
                 res = current_model.transcribe(**transcribe_args)
                 segs = res['segments']
             else:
@@ -145,6 +150,30 @@ def transcribe_core(engine, model_name, transcribe_args):
             yield batch
     finally:
         thread.join()
+
+def transcribe_then_diarize(transcribe_args):
+    """Transcribe with ivrit (no diarization), then label words with community-1."""
+    args = dict(transcribe_args)
+    diarization_args = args.pop('diarization_args', None) or {}
+    args['diarize'] = False
+    with tempfile.TemporaryDirectory() as tmp:
+        # one local copy of the audio, read by both whisper and pyannote
+        path = os.path.join(tmp, 'audio')
+        if 'url' in args:
+            with urllib.request.urlopen(args.pop('url'), timeout=AUDIO_DOWNLOAD_TIMEOUT_SECS) as src, open(path, 'wb') as dst:
+                shutil.copyfileobj(src, dst)
+        else:
+            with open(path, 'wb') as dst:
+                dst.write(base64.b64decode(args.pop('blob')))
+        args['path'] = path
+        segments = current_model.transcribe(**args)['segments']
+        turns = community_diarization.speech_turns(
+            ivrit.utils.load_audio(path),
+            num_speakers=diarization_args.get('num_speakers'),
+            min_speakers=diarization_args.get('min_speakers'),
+            max_speakers=diarization_args.get('max_speakers'),
+        )
+    return community_diarization.assign_speakers(segments, turns)
 
 if not torch.cuda.is_available():
     print("GPU health check failed: CUDA not available", flush=True)

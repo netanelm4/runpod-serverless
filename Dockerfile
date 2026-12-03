@@ -12,16 +12,16 @@ RUN apt update
 RUN apt install -y ffmpeg
 
 # Install python packages
-RUN pip3 install ivrit[all]==0.2.6 torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 huggingface-hub==0.36.0 runpod
+# pyannote.audio 4.x (speaker-diarization-community-1) needs torch >= 2.8
+RUN pip3 install ivrit[all]==0.2.6 pyannote.audio==4.2.0 torch==2.8.0 torchaudio==2.8.0 torchvision==0.23.0 torchcodec==0.7.0 huggingface-hub==0.36.0 runpod
 
 RUN python3 -c 'import faster_whisper; m = faster_whisper.WhisperModel("ivrit-ai/whisper-large-v3-turbo-ct2")'
 RUN python3 -c 'import faster_whisper; m = faster_whisper.WhisperModel("ivrit-ai/yi-whisper-large-v3-turbo-ct2")'
 RUN python3 -c 'import faster_whisper; m = faster_whisper.WhisperModel("large-v3-turbo")'
-RUN python3 -c 'import pyannote.audio; import torch; from pyannote.audio.core.task import Problem, Resolution, Specifications; torch.serialization.add_safe_globals([Problem, Resolution, Specifications, torch.torch_version.TorchVersion]); p = pyannote.audio.Pipeline.from_pretrained("ivrit-ai/pyannote-speaker-diarization-3.1")'
 RUN python3 -c 'from speechbrain.inference.speaker import EncoderClassifier; EncoderClassifier.from_hparams(source="speechbrain/spkrec-ecapa-voxceleb")'
 
 # Add your file
-ADD infer.py .
+ADD infer.py community_diarization.py ./
 
 # Call your file when your container starts
 CMD [ "python", "-u", "/infer.py" ]
