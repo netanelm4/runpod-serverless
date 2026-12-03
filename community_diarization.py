@@ -14,6 +14,10 @@ use.
 """
 import os
 
+import torch
+from ivrit.utils import emit_progress
+from pyannote.audio import Pipeline
+
 CHECKPOINT = "pyannote/speaker-diarization-community-1"
 SAMPLE_RATE = 16000
 # A word that overlaps no speech turn takes the nearest turn within this gap.
@@ -22,31 +26,38 @@ NEAREST_TURN_MAX_GAP_SECS = 1.0
 _pipeline = None
 
 
-def _load_pipeline():
+def load_pipeline():
+    """The community-1 pipeline on the GPU, loaded (and downloaded) once per worker."""
     global _pipeline
     if _pipeline is None:
-        import torch
-        from pyannote.audio import Pipeline
-
         token = os.environ.get("HF_TOKEN")
         if not token:
             raise RuntimeError(f"HF_TOKEN is not set; it is required to download {CHECKPOINT}.")
-        pipeline = Pipeline.from_pretrained(CHECKPOINT, token=token)
-        if pipeline is None:
-            raise RuntimeError(f"Could not load {CHECKPOINT}; check that HF_TOKEN's account accepted the model's conditions.")
-        _pipeline = pipeline.to(torch.device("cuda" if torch.cuda.is_available() else "cpu"))
+        _pipeline = Pipeline.from_pretrained(CHECKPOINT, token=token).to(torch.device("cuda"))
     return _pipeline
 
 
-def speech_turns(waveform, num_speakers=None, min_speakers=None, max_speakers=None):
+def speech_turns(waveform, num_speakers, min_speakers, max_speakers, on_progress):
     """Exclusive speaker turns for a mono float32 waveform at 16kHz: [(start, end, speaker)]."""
-    import torch
 
-    output = _load_pipeline()(
+    # Same progress events ivrit's pyannote engine emitted (pyannote hook → on_progress).
+    def hook(step_name, step_artifact, file=None, total=None, completed=None):
+        emit_progress(
+            on_progress,
+            phase="diarization",
+            step=step_name,
+            step_fraction=completed / total if total else 0.0,
+            description=f"Diarization: {step_name}",
+            step_completed=completed,
+            step_total=total,
+        )
+
+    output = load_pipeline()(
         {"waveform": torch.from_numpy(waveform[None, :]), "sample_rate": SAMPLE_RATE},
         num_speakers=num_speakers,
         min_speakers=min_speakers,
         max_speakers=max_speakers,
+        hook=hook,
     )
     return [
         (float(turn.start), float(turn.end), str(speaker))
@@ -72,15 +83,13 @@ def _speaker_for(turns, start, end):
 
 
 def assign_speakers(segments, turns):
-    """Set word.speaker on every timed word and segment.speakers to the segment's main speaker."""
+    """Set word.speaker on every word and segment.speakers to the segment's main speaker (by word time)."""
     for seg in segments:
         time_by_speaker = {}
         for word in seg.words:
-            if word.start is None or word.end is None:
-                continue
             word.speaker = _speaker_for(turns, word.start, word.end)
             if word.speaker:
-                time_by_speaker[word.speaker] = time_by_speaker.get(word.speaker, 0.0) + max(word.end - word.start, 0.0)
+                time_by_speaker[word.speaker] = time_by_speaker.get(word.speaker, 0.0) + (word.end - word.start)
         main = max(time_by_speaker, key=time_by_speaker.get) if time_by_speaker else _speaker_for(turns, seg.start, seg.end)
         seg.speakers = [main] if main else []
     return segments

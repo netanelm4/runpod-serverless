@@ -86,7 +86,9 @@ Setting both `word_timestamps` and `extra_data` to `False` significantly reduces
 
 #### Diarization (Speaker Identification)
 
-For diarization (identifying different speakers), use the `stable-whisper` core engine:
+For diarization (identifying different speakers), use the `stable-whisper` core engine.
+
+The default `pyannote` diarization engine runs [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) (exclusive diarization). The model is gated: set an `HF_TOKEN` environment variable on the endpoint to a read token of a Hugging Face account that accepted the model's conditions. The worker downloads the model on its first diarization job.
 
 ```
 import ivrit
@@ -125,7 +127,7 @@ To build and use your own Docker image instead of the pre-built one:
    ```
    docker build -t whisper-runpod-serverless .
    ```
-   The build pre-downloads all supported models, so it may take a while and the resulting image will be large.
+   The build pre-downloads the transcription models (the gated diarization model is downloaded at runtime, see Diarization above), so it may take a while and the resulting image will be large.
 
 3. Tag and push to your registry (e.g. Docker Hub):
    ```

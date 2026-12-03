@@ -1,13 +1,9 @@
-import base64
 import dataclasses
 import logging
 import os
 import queue
-import shutil
 import sys
-import tempfile
 import threading
-import urllib.request
 
 import numpy
 import runpod
@@ -17,12 +13,11 @@ import ivrit.utils
 
 import community_diarization
 
-# Diarization engines served by community_diarization (pyannote
-# speaker-diarization-community-1). ivrit's own 'pyannote' engine is written for
-# pyannote.audio 3.x and cannot run with the 4.x this image installs, so
-# 'pyannote' is served by community-1 as well. 'ivrit' still runs in ivrit.
-COMMUNITY_ENGINES = {'pyannote', 'pyannote-community-1'}
-AUDIO_DOWNLOAD_TIMEOUT_SECS = 300
+# Diarization engine 'pyannote' is served by community_diarization (pyannote
+# speaker-diarization-community-1): ivrit's own pyannote engine is written for
+# pyannote.audio 3.x and cannot run with the 4.x this image installs. Engine
+# 'ivrit' still runs inside ivrit.
+COMMUNITY_ENGINE = 'pyannote'
 
 _SENTINEL = object()
 MAX_BATCH_SIZE = 20
@@ -32,8 +27,9 @@ def _json_safe(value):
 
     RunPod rejects a stream chunk that json can't serialize. With pyannote
     diarization, the progress events carry a numpy int64: pyannote's inference
-    hook reports `completed` from an np.arange loop, which ivrit passes on as
-    extra.step_completed ("Object of type int64 is not JSON serializable").
+    hook reports `completed` from an np.arange loop, which the diarization hook
+    (community_diarization.speech_turns) passes on as extra.step_completed
+    ("Object of type int64 is not JSON serializable").
     Segments cross the same check, and other engines can put numpy scalars
     (e.g. float32 word probabilities) in them, so both payloads go through here.
     """
@@ -108,7 +104,7 @@ def transcribe_core(engine, model_name, transcribe_args):
 
     def producer():
         try:
-            if diarize and diarization_engine in COMMUNITY_ENGINES:
+            if diarize and diarization_engine == COMMUNITY_ENGINE:
                 segs = transcribe_then_diarize(transcribe_args)
             elif diarize:
                 res = current_model.transcribe(**transcribe_args)
@@ -152,27 +148,30 @@ def transcribe_core(engine, model_name, transcribe_args):
         thread.join()
 
 def transcribe_then_diarize(transcribe_args):
-    """Transcribe with ivrit (no diarization), then label words with community-1."""
+    """Transcribe with ivrit (no diarization), then label words with community-1.
+
+    Only num_speakers / min_speakers / max_speakers are read from
+    diarization_args; ivrit-specific keys (checkpoint_path, use_auth_token,
+    device) do not apply to community-1 and are ignored.
+    """
+    # load first: a missing HF_TOKEN or unaccepted model conditions fail before the transcription runs
+    community_diarization.load_pipeline()
     args = dict(transcribe_args)
     diarization_args = args.pop('diarization_args', None) or {}
     args['diarize'] = False
-    with tempfile.TemporaryDirectory() as tmp:
-        # one local copy of the audio, read by both whisper and pyannote
-        path = os.path.join(tmp, 'audio')
-        if 'url' in args:
-            with urllib.request.urlopen(args.pop('url'), timeout=AUDIO_DOWNLOAD_TIMEOUT_SECS) as src, open(path, 'wb') as dst:
-                shutil.copyfileobj(src, dst)
-        else:
-            with open(path, 'wb') as dst:
-                dst.write(base64.b64decode(args.pop('blob')))
-        args['path'] = path
-        segments = current_model.transcribe(**args)['segments']
+    # one local copy of the audio, read by both whisper and pyannote
+    path = ivrit.utils.get_audio_file_path(url=args.pop('url', None), blob=args.pop('blob', None), verbose=args.get('verbose', False))
+    try:
+        segments = current_model.transcribe(path=path, **args)['segments']
         turns = community_diarization.speech_turns(
             ivrit.utils.load_audio(path),
             num_speakers=diarization_args.get('num_speakers'),
             min_speakers=diarization_args.get('min_speakers'),
             max_speakers=diarization_args.get('max_speakers'),
+            on_progress=args.get('on_progress'),
         )
+    finally:
+        os.remove(path)
     return community_diarization.assign_speakers(segments, turns)
 
 if not torch.cuda.is_available():

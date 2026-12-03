@@ -1,2 +1,1 @@
-Portions of this project are using pyannote's speaker diarization pipeline (https://huggingface.co/pyannote/speaker-diarization-3.1), which is licensed under the MIT license.
-
+Portions of this project are using pyannote's speaker diarization pipeline speaker-diarization-community-1 (https://huggingface.co/pyannote/speaker-diarization-community-1), which is licensed under the Creative Commons Attribution 4.0 International license (CC-BY-4.0).
