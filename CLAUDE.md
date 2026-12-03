@@ -5,7 +5,7 @@ RunPod serverless deployment for [ivrit.ai](https://ivrit.ai) speech-to-text. Wr
 ## Key Files
 
 - `infer.py` — RunPod handler: loads models via `ivrit.load_model()`, transcribes audio (streaming or batch), supports diarization.
-- `community_diarization.py` — Speaker diarization with `pyannote/speaker-diarization-community-1` (pyannote.audio 4.x, exclusive diarization), used for `diarization_args.engine` `pyannote` / `pyannote-community-1`. The model is gated: the endpoint needs an `HF_TOKEN` environment variable (read token of an account that accepted the model's conditions).
+- `community_diarization.py` — Speaker diarization with `pyannote/speaker-diarization-community-1` (pyannote.audio 4.x, exclusive diarization), used for `diarization_args.engine` `pyannote`. The model is gated: the endpoint needs an `HF_TOKEN` environment variable (read token of an account that accepted the model's conditions).
 - `Dockerfile` — Builds the container image: PyTorch base, ffmpeg, `ivrit[all]`, pre-downloaded models.
 - `test_input.json` — Sample RunPod job input for local testing.
 

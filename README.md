@@ -88,7 +88,7 @@ Setting both `word_timestamps` and `extra_data` to `False` significantly reduces
 
 For diarization (identifying different speakers), use the `stable-whisper` core engine.
 
-The default `pyannote` diarization engine runs [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) (exclusive diarization). The model is gated: set an `HF_TOKEN` environment variable on the endpoint to a read token of a Hugging Face account that accepted the model's conditions. The worker downloads the model on its first diarization job.
+The `pyannote` diarization engine (selected with `diarization_args={"engine": "pyannote"}`; ivrit's default engine is `ivrit`) runs [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) (exclusive diarization). The model is gated: set an `HF_TOKEN` environment variable on the endpoint to a read token of a Hugging Face account that accepted the model's conditions. The worker downloads the model on its first diarization job.
 
 ```
 import ivrit
@@ -105,7 +105,8 @@ model = ivrit.load_model(
 result = model.transcribe(
     path="<your file>", 
     language="he",
-    diarize=True
+    diarize=True,
+    diarization_args={"engine": "pyannote"}
 )
 
 # Results will include speaker labels in segments
