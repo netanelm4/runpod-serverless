@@ -4,6 +4,11 @@ FROM pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
 # pyannote usage telemetry off (it would report audio durations of client sessions)
 ENV PYANNOTE_METRICS_ENABLED=false
 
+# Hugging Face downloads over plain HTTPS, not the Xet transfer client: jobs
+# stalled until the 10-minute timeout right before the gated community-1
+# download (suspected Xet hang; the stage logs in infer.py confirm or rule it out)
+ENV HF_HUB_DISABLE_XET=1
+
 # Define your working directory
 WORKDIR /
 

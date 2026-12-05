@@ -4,6 +4,7 @@ import os
 import queue
 import sys
 import threading
+import time
 
 import numpy
 import runpod
@@ -88,7 +89,9 @@ def transcribe_core(engine, model_name, transcribe_args):
 
     if different_model:
         print(f'Loading new model: {engine} with {model_name}')
+        started = time.time()
         current_model = ivrit.load_model(engine=engine, model=model_name, local_files_only=True)
+        print(f'Model loaded in {time.time() - started:.1f}s')
     else:
         print(f'Reusing existing model: {engine} with {model_name}')
 
@@ -155,14 +158,21 @@ def transcribe_then_diarize(transcribe_args):
     device) do not apply to community-1 and are ignored.
     """
     # load first: a missing HF_TOKEN or unaccepted model conditions fail before the transcription runs
+    started = time.time()
+    print('Loading diarization pipeline...')
     community_diarization.load_pipeline()
+    print(f'Diarization pipeline ready in {time.time() - started:.1f}s')
     args = dict(transcribe_args)
     diarization_args = args.pop('diarization_args', None) or {}
     args['diarize'] = False
     # one local copy of the audio, read by both whisper and pyannote
     path = ivrit.utils.get_audio_file_path(url=args.pop('url', None), blob=args.pop('blob', None), verbose=args.get('verbose', False))
     try:
+        print(f'Audio downloaded ({os.path.getsize(path)} bytes); transcribing...')
+        started = time.time()
         segments = current_model.transcribe(path=path, **args)['segments']
+        print(f'Transcribed {len(segments)} segments in {time.time() - started:.1f}s; diarizing...')
+        started = time.time()
         turns = community_diarization.speech_turns(
             ivrit.utils.load_audio(path),
             num_speakers=diarization_args.get('num_speakers'),
@@ -170,6 +180,7 @@ def transcribe_then_diarize(transcribe_args):
             max_speakers=diarization_args.get('max_speakers'),
             on_progress=args.get('on_progress'),
         )
+        print(f'Diarized {len(turns)} speaker turns in {time.time() - started:.1f}s')
     finally:
         os.remove(path)
     return community_diarization.assign_speakers(segments, turns)
