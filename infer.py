@@ -1,4 +1,5 @@
 import dataclasses
+import faulthandler
 import logging
 import os
 import queue
@@ -19,6 +20,7 @@ import community_diarization
 # pyannote.audio 3.x and cannot run with the 4.x this image installs. Engine
 # 'ivrit' still runs inside ivrit.
 COMMUNITY_ENGINE = 'pyannote'
+STALL_TRACE_SECS = 90
 
 _SENTINEL = object()
 MAX_BATCH_SIZE = 20
@@ -71,6 +73,15 @@ def transcribe(job):
     if not ('blob' in transcribe_args or 'url' in transcribe_args):
         yield { "error" : "transcribe_args must contain either 'blob' or 'url' field." }
 
+    # While a job runs, print every thread's stack to the log every 90s, so a
+    # stall shows where it is (a job used to hang silently until the timeout).
+    faulthandler.dump_traceback_later(STALL_TRACE_SECS, repeat=True)
+    try:
+        yield from _transcribe(engine, model_name, is_streaming, transcribe_args)
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+
+def _transcribe(engine, model_name, is_streaming, transcribe_args):
     stream_gen = transcribe_core(engine, model_name, transcribe_args)
 
     if is_streaming:

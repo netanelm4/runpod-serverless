@@ -13,8 +13,10 @@ of an account that accepted the model's conditions) to download it on first
 use.
 """
 import os
+import time
 
 import torch
+from huggingface_hub import snapshot_download
 from ivrit.utils import emit_progress
 from pyannote.audio import Pipeline
 
@@ -33,7 +35,16 @@ def load_pipeline():
         token = os.environ.get("HF_TOKEN")
         if not token:
             raise RuntimeError(f"HF_TOKEN is not set; it is required to download {CHECKPOINT}.")
-        _pipeline = Pipeline.from_pretrained(CHECKPOINT, token=token).to(torch.device("cuda"))
+        # each step logged separately: the job used to stall somewhere in here
+        started = time.time()
+        local_dir = snapshot_download(CHECKPOINT, token=token)
+        print(f"Downloaded {CHECKPOINT} in {time.time() - started:.1f}s", flush=True)
+        started = time.time()
+        pipeline = Pipeline.from_pretrained(local_dir, token=token)
+        print(f"Built the diarization pipeline in {time.time() - started:.1f}s", flush=True)
+        started = time.time()
+        _pipeline = pipeline.to(torch.device("cuda"))
+        print(f"Moved the diarization pipeline to the GPU in {time.time() - started:.1f}s", flush=True)
     return _pipeline
 
 
