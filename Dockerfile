@@ -9,6 +9,13 @@ ENV PYANNOTE_METRICS_ENABLED=false
 # download (suspected Xet hang; the stage logs in infer.py confirm or rule it out)
 ENV HF_HUB_DISABLE_XET=1
 
+# Single-threaded OpenBLAS (numpy/scipy linear algebra). Loading community-1's
+# PLDA (pyannote/audio/utils/vbx.py: np.linalg.inv on a small matrix) hung
+# forever in OpenBLAS's thread pool on the GPU workers. The matrices here are
+# tiny, so one thread costs nothing; whisper (ctranslate2) and torch keep their
+# own threading.
+ENV OPENBLAS_NUM_THREADS=1
+
 # Define your working directory
 WORKDIR /
 
